@@ -8,7 +8,10 @@ Cloudflare Worker API for live timing ingest and read queries.
   - Requires `Authorization: Bearer <INGEST_TOKEN>`.
   - Accepts a low-rate payload from the local iRSDK collector.
 - `GET /api/live?subsessionId=<id>`
-  - Returns current live timing rows ordered by position.
+  - Returns current live timing rows ordered by position, plus a `sessionMeta` object (session
+    flags, time/laps remaining, track info, and own-cockpit scalars — fuel level, RPM, speed,
+    gear, traction control — when the collector is running on the actively-driving car). `null`
+    if no `sessionMeta` has been ingested yet for that subsession.
 - `POST /api/live/debug/raw`
   - Requires `Authorization: Bearer <INGEST_TOKEN>`.
   - Stores raw debug payloads from development collector builds.

@@ -28,10 +28,27 @@ type IngestDriverRow = {
   updatedAt: string;
 };
 
+type IngestSessionMeta = {
+  sessionFlags?: number | null;
+  sessionTimeRemain?: number | null;
+  sessionLapsRemain?: number | null;
+  raceLaps?: number | null;
+  trackName?: string | null;
+  trackConfig?: string | null;
+  // Own-cockpit scalars — only present when the collector is running on the car that's actively
+  // driving (see collector README); absent/null otherwise.
+  fuelLevel?: number | null;
+  rpm?: number | null;
+  speed?: number | null;
+  gear?: number | null;
+  tractionControl?: number | null;
+};
+
 type IngestPayload = {
   source: "irsdk";
   capturedAt: string;
   rows: IngestDriverRow[];
+  sessionMeta?: IngestSessionMeta | null;
 };
 
 type DebugRawPayload = {
@@ -222,6 +239,45 @@ async function ingest(env: Env, request: Request): Promise<Response> {
 
   await env.DB.batch(batch);
 
+  if (body.sessionMeta) {
+    const meta = body.sessionMeta;
+    await env.DB.prepare(
+      `INSERT INTO session_meta (
+        subsession_id, session_flags, session_time_remain, session_laps_remain, race_laps,
+        track_name, track_config, fuel_level, rpm, speed, gear, traction_control, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(subsession_id) DO UPDATE SET
+        session_flags=excluded.session_flags,
+        session_time_remain=excluded.session_time_remain,
+        session_laps_remain=excluded.session_laps_remain,
+        race_laps=excluded.race_laps,
+        track_name=excluded.track_name,
+        track_config=excluded.track_config,
+        fuel_level=excluded.fuel_level,
+        rpm=excluded.rpm,
+        speed=excluded.speed,
+        gear=excluded.gear,
+        traction_control=excluded.traction_control,
+        updated_at=excluded.updated_at`
+    )
+      .bind(
+        rows[0].subsessionId,
+        meta.sessionFlags ?? null,
+        meta.sessionTimeRemain ?? null,
+        meta.sessionLapsRemain ?? null,
+        meta.raceLaps ?? null,
+        meta.trackName ?? null,
+        meta.trackConfig ?? null,
+        meta.fuelLevel ?? null,
+        meta.rpm ?? null,
+        meta.speed ?? null,
+        meta.gear ?? null,
+        meta.tractionControl ?? null,
+        now
+      )
+      .run();
+  }
+
   return json({ ok: true, accepted: rows.length, capturedAt: body.capturedAt ?? now });
 }
 
@@ -334,10 +390,34 @@ async function getLive(env: Env, request: Request): Promise<Response> {
   query += " ORDER BY position ASC";
 
   const rows = await env.DB.prepare(query).bind(...params).all();
+
+  let sessionMeta: unknown = null;
+  if (subsessionId) {
+    sessionMeta = await env.DB.prepare(
+      `SELECT
+        session_flags as sessionFlags,
+        session_time_remain as sessionTimeRemain,
+        session_laps_remain as sessionLapsRemain,
+        race_laps as raceLaps,
+        track_name as trackName,
+        track_config as trackConfig,
+        fuel_level as fuelLevel,
+        rpm,
+        speed,
+        gear,
+        traction_control as tractionControl,
+        updated_at as updatedAt
+      FROM session_meta WHERE subsession_id = ?`
+    )
+      .bind(subsessionId)
+      .first();
+  }
+
   return json({
     ok: true,
     rows: rows.results ?? [],
     count: (rows.results ?? []).length,
+    sessionMeta,
     generatedAt: new Date().toISOString()
   });
 }
