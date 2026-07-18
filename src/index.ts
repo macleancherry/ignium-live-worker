@@ -25,6 +25,11 @@ type IngestDriverRow = {
   inPits?: boolean | null;
   outLap?: boolean | null;
   lastPitLap?: number | null;
+  // Self-car-only IRSDK telemetry - only ever populated on whichever row is the local
+  // player's own car for a given ingest batch, null on every other driver's row.
+  fuelLevel?: number | null;
+  fuelLevelPct?: number | null;
+  fuelUsePerHour?: number | null;
   updatedAt: string;
 };
 
@@ -102,6 +107,9 @@ function validateRow(row: Partial<IngestDriverRow>): row is IngestDriverRow {
     (row.bestLap === null || isFiniteNumber(row.bestLap)) &&
     (row.interval === null || isFiniteNumber(row.interval)) &&
     (row.gap === null || isFiniteNumber(row.gap)) &&
+    (row.fuelLevel === undefined || row.fuelLevel === null || isFiniteNumber(row.fuelLevel)) &&
+    (row.fuelLevelPct === undefined || row.fuelLevelPct === null || isFiniteNumber(row.fuelLevelPct)) &&
+    (row.fuelUsePerHour === undefined || row.fuelUsePerHour === null || isFiniteNumber(row.fuelUsePerHour)) &&
     typeof row.updatedAt === "string" &&
     row.updatedAt.length > 0
   );
@@ -165,9 +173,12 @@ async function ingest(env: Env, request: Request): Promise<Response> {
       in_pits,
       out_lap,
       last_pit_lap,
+      fuel_level,
+      fuel_level_pct,
+      fuel_use_per_hour,
       updated_at,
       received_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(subsession_id, customer_id) DO UPDATE SET
       session_id=excluded.session_id,
       driver_name=excluded.driver_name,
@@ -188,6 +199,9 @@ async function ingest(env: Env, request: Request): Promise<Response> {
       in_pits=excluded.in_pits,
       out_lap=excluded.out_lap,
       last_pit_lap=excluded.last_pit_lap,
+      fuel_level=excluded.fuel_level,
+      fuel_level_pct=excluded.fuel_level_pct,
+      fuel_use_per_hour=excluded.fuel_use_per_hour,
       updated_at=excluded.updated_at,
       received_at=excluded.received_at`
   );
@@ -215,6 +229,9 @@ async function ingest(env: Env, request: Request): Promise<Response> {
       row.inPits === undefined ? null : row.inPits ? 1 : 0,
       row.outLap === undefined ? null : row.outLap ? 1 : 0,
       row.lastPitLap ?? null,
+      row.fuelLevel ?? null,
+      row.fuelLevelPct ?? null,
+      row.fuelUsePerHour ?? null,
       row.updatedAt,
       now
     )
@@ -315,6 +332,9 @@ async function getLive(env: Env, request: Request): Promise<Response> {
     in_pits as inPits,
     out_lap as outLap,
     last_pit_lap as lastPitLap,
+    fuel_level as fuelLevel,
+    fuel_level_pct as fuelLevelPct,
+    fuel_use_per_hour as fuelUsePerHour,
     updated_at as updatedAt,
     received_at as receivedAt
   FROM live_timing`;
